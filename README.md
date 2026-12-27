@@ -2,7 +2,7 @@
 
 An end-to-end Machine Learning application that predicts e-commerce delivery durations and generates reliable, customer-facing delivery promises.
 
-The project combines **CatBoost regression, quantile prediction, FastAPI, Streamlit, Docker, and cloud deployment** to turn historical e-commerce delivery data into actionable delivery estimates.
+The project combines **CatBoost regression, quantile prediction, residual-based calibration, FastAPI, Streamlit, Docker, and automated CI/CD** to turn historical e-commerce delivery data into actionable delivery estimates.
 
 ## Live Application
 
@@ -29,6 +29,7 @@ This project addresses the problem by developing a machine learning pipeline tha
 - Generates a customer-facing delivery promise.
 - Exposes predictions through a REST API.
 - Provides an interactive frontend for generating predictions.
+- Automates testing and backend deployment through GitHub Actions.
 
 The project uses the Brazilian E-Commerce Public Dataset by Olist.
 
@@ -71,11 +72,11 @@ The features are designed to represent information available when making a deliv
 
 ### Models
 
-Two CatBoost models are used:
+Two CatBoost models are used.
 
 **1. CatBoost Regression Model**
 
-Predicts the expected delivery duration using Mean Absolute Error (MAE) as the optimization objective.
+Predicts expected delivery duration using Mean Absolute Error (MAE) as the optimization objective.
 
 **2. CatBoost Quantile Regression Model**
 
@@ -108,13 +109,14 @@ The following metrics were obtained on the held-out test dataset.
 | Average Promised Delivery | 20.04 days |
 | Average Actual Delivery | 8.80 days |
 
-**Interpretation:**
+### Interpretation
 
-- The MAE measures the average absolute prediction error of the regression model.
-- Empirical promise coverage measures the proportion of actual deliveries completed within the generated promises.
-- The high coverage indicates conservative delivery promises.
+- **MAE:** Measures the average absolute prediction error of the regression model.
+- **Empirical promise coverage:** Measures the proportion of actual deliveries completed within the generated promises.
+- **Average promised delivery:** Indicates the average number of days communicated to customers.
+- **Average actual delivery:** Indicates the average observed delivery duration.
 
-**Important:** High coverage does not automatically mean optimal promises. The average promised duration is considerably higher than the average actual delivery duration. Further optimization could focus on reducing unnecessary buffer days while maintaining a desired coverage level.
+**Important:** The high coverage indicates conservative delivery promises. It does not automatically mean that the promises are optimal. The average promised duration is considerably higher than the average actual delivery duration. Further optimization could focus on reducing unnecessary buffer days while maintaining a desired coverage level.
 
 ## 5. Technology Stack
 
@@ -131,6 +133,8 @@ The following metrics were obtained on the held-out test dataset.
 | Frontend | Streamlit |
 | Containerization | Docker |
 | Multi-container Orchestration | Docker Compose |
+| Automated Testing | Pytest |
+| CI/CD | GitHub Actions |
 | Version Control | Git, GitHub |
 | Backend Deployment | Render |
 | Frontend Deployment | Streamlit Community Cloud |
@@ -140,43 +144,43 @@ The following metrics were obtained on the held-out test dataset.
 The application uses a decoupled frontend and backend architecture.
 
 ```text
-                 USER
-                   |
-                   v
-       STREAMLIT FRONTEND
-       Streamlit Community Cloud
-                   |
-                   | HTTPS / REST API
-                   v
-           FASTAPI BACKEND
-                Render
-                   |
-                   v
-          INPUT VALIDATION
-              Pydantic
-                   |
-                   v
-          FEATURE PROCESSING
-                   |
-             +-----+-----+
-             |           |
-             v           v
-       CATBOOST MAE   CATBOOST P90
-          MODEL          MODEL
-             |           |
-             +-----+-----+
-                   |
-                   v
-          RESIDUAL CALIBRATION
-                   |
-                   v
-          DELIVERY PROMISE
-                   |
-                   v
-          JSON API RESPONSE
-                   |
-                   v
-          STREAMLIT RESULTS
+                       USER
+                         |
+                         v
+               STREAMLIT FRONTEND
+             Streamlit Community Cloud
+                         |
+                         | HTTPS / REST API
+                         v
+                  FASTAPI BACKEND
+                       Render
+                         |
+                         v
+                  INPUT VALIDATION
+                      Pydantic
+                         |
+                         v
+                  FEATURE PROCESSING
+                         |
+                    +----+----+
+                    |         |
+                    v         v
+              CATBOOST MAE  CATBOOST P90
+                 MODEL        MODEL
+                    |         |
+                    +----+----+
+                         |
+                         v
+                RESIDUAL CALIBRATION
+                         |
+                         v
+                 DELIVERY PROMISE
+                         |
+                         v
+                  JSON API RESPONSE
+                         |
+                         v
+                 STREAMLIT RESULTS
 ```
 
 ### Deployment Architecture
@@ -185,12 +189,11 @@ The application uses a decoupled frontend and backend architecture.
 - The Streamlit frontend is deployed separately using Streamlit Community Cloud.
 - Streamlit sends HTTP requests to the publicly accessible FastAPI backend.
 - The backend loads the packaged CatBoost models and returns predictions.
-
-Docker is used to provide a consistent backend runtime and package the required application dependencies.
+- GitHub Actions automates API testing and triggers backend deployment after successful tests.
 
 ## 7. API Endpoints
 
-The FastAPI backend exposes the following endpoints:
+The FastAPI backend exposes the following endpoints.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
@@ -222,9 +225,7 @@ Content-Type: application/json
 
 Accepts multiple prediction records and returns their corresponding predictions.
 
-For the exact request and response schemas, visit the interactive Swagger documentation:
-
-[https://delivery-promise-optimization.onrender.com/docs](https://delivery-promise-optimization.onrender.com/docs)
+For the exact request and response schemas, visit the [interactive Swagger documentation](https://delivery-promise-optimization.onrender.com/docs).
 
 ### Example Prediction Output
 
@@ -262,10 +263,90 @@ The application communicates with the FastAPI backend and displays:
 - Calibrated P90 estimate
 - Final customer-facing delivery promise
 
-## 9. Project Structure
+## 9. Automated Testing and CI/CD
+
+The project uses **GitHub Actions** to automate API testing and backend deployment.
+
+### Continuous Integration (CI)
+
+The API testing workflow runs when code is pushed to the `main` branch or when a pull request targets `main`.
+
+The workflow:
+
+1. Checks out the repository.
+2. Sets up Python 3.10.
+3. Installs development dependencies.
+4. Runs automated tests using Pytest.
+
+### Automated API Tests
+
+The current test suite covers five API scenarios:
+
+| Test | Expected Behaviour |
+|---|---|
+| Health endpoint | Returns HTTP 200 |
+| Valid prediction | Returns a valid prediction |
+| Invalid prediction input | Returns HTTP 422 |
+| Batch prediction | Processes multiple records |
+| Empty batch input | Rejects the request |
+
+### Continuous Deployment (CD)
+
+The deployment workflow is triggered after the API Tests workflow completes successfully.
+
+The deployment process:
+
+1. Checks whether the CI workflow succeeded.
+2. Triggers a Render deployment using a secure GitHub Actions secret.
+3. Waits for the deployment to start.
+4. Checks the backend health endpoint.
+5. Reports success if the health check passes within the configured retry period.
+
+This creates a basic automated CI/CD pipeline in which successful tests are a prerequisite for deployment.
+
+### Workflow
+
+```text
+          CODE PUSH / PULL REQUEST
+                     |
+                     v
+              GITHUB ACTIONS
+                     |
+                     v
+             INSTALL DEPENDENCIES
+                     |
+                     v
+                RUN PYTEST
+                     |
+               +-----+-----+
+               |           |
+             PASS         FAIL
+               |           |
+               v           v
+          TRIGGER CD     STOP
+               |
+               v
+        RENDER DEPLOY HOOK
+               |
+               v
+        BACKEND DEPLOYMENT
+               |
+               v
+          HEALTH CHECK
+               |
+               v
+         DEPLOYMENT RESULT
+```
+
+## 10. Project Structure
 
 ```text
 delivery-promise-optimization/
+│
+├── .github/
+│   └── workflows/
+│       ├── tests.yml
+│       └── deploy.yml
 │
 ├── app/
 │   ├── __init__.py
@@ -281,9 +362,13 @@ delivery-promise-optimization/
 │   └── raw/
 │       └── olist_sellers_dataset.csv
 │
+├── tests/
+│   ├── test_health.py
+│   ├── test_predict.py
+│   └── test_batch.py
+│
 ├── Dockerfile
 ├── Dockerfile.streamlit
-├── Dockerfile.streamlit.dockerignore
 ├── .dockerignore
 ├── .gitignore
 ├── compose.yaml
@@ -292,12 +377,13 @@ delivery-promise-optimization/
 ├── requirements-api.txt
 ├── requirements-streamlit.txt
 ├── requirements-full.txt
+├── requirements-dev.txt
 │
 ├── streamlit_app.py
 └── README.md
 ```
 
-## 10. Run Locally
+## 11. Run Locally
 
 ### Prerequisites
 
@@ -308,9 +394,9 @@ delivery-promise-optimization/
 ### Clone the Repository
 
 ```bash
-git clone https://github.com/Durvesh211/delivery-promise-optimization.git
+git clone https://github.com/Durvesh211/Delivery-Optimization.git
 
-cd delivery-promise-optimization
+cd Delivery-Optimization
 ```
 
 ### Create a Virtual Environment
@@ -337,6 +423,12 @@ For the frontend:
 pip install -r requirements-streamlit.txt
 ```
 
+For development and testing:
+
+```bash
+pip install -r requirements-dev.txt
+```
+
 ### Start FastAPI
 
 ```bash
@@ -345,7 +437,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 Backend documentation:
 
-http://127.0.0.1:8000/docs
+`http://127.0.0.1:8000/docs`
 
 ### Start Streamlit
 
@@ -359,9 +451,15 @@ streamlit run streamlit_app.py
 
 Frontend:
 
-http://localhost:8501
+`http://localhost:8501`
 
-## 11. Docker Deployment
+### Run Automated Tests
+
+```bash
+python -m pytest -v
+```
+
+## 12. Docker Deployment
 
 The backend has a dedicated Dockerfile that packages:
 
@@ -396,32 +494,31 @@ docker logs delivery-api
 
 Docker Compose is also configured to run the frontend and backend together locally. Ensure the service ports and API URL in `compose.yaml` match the current Dockerfile configuration before using it.
 
-## 12. Cloud Deployment
+## 13. Cloud Deployment
 
 ### Backend – Render
 
 The FastAPI backend is deployed using its Dockerfile.
 
-Deployment configuration:
-
-- Platform: Render
-- Runtime: Docker
-- Source: GitHub
-- Branch: `main`
-- Health check: `/health`
-- Application port: `10000`
+| Configuration | Value |
+|---|---|
+| Platform | Render |
+| Runtime | Docker |
+| Source | GitHub |
+| Branch | `main` |
+| Health Check | `/health` |
+| Application Port | `10000` |
 
 ### Frontend – Streamlit Community Cloud
 
 The Streamlit frontend is deployed directly from GitHub.
 
-Deployment configuration:
-
-- Platform: Streamlit Community Cloud
-- Repository: `Durvesh211/delivery-promise-optimization`
-- Branch: `main`
-- Main application file: `streamlit_app.py`
-- Python version: 3.12
+| Configuration | Value |
+|---|---|
+| Platform | Streamlit Community Cloud |
+| Repository | `Durvesh211/Delivery-Optimization` |
+| Branch | `main` |
+| Main Application File | `streamlit_app.py` |
 
 ### Frontend-to-Backend Communication
 
@@ -438,9 +535,9 @@ API_URL = os.getenv(
 
 The frontend sends HTTP requests to the backend's individual endpoints, such as `/predict` and `/predict/batch`.
 
-## 13. Engineering Considerations
+## 14. Engineering Practices
 
-The project incorporates several practical machine learning and deployment engineering practices:
+The project incorporates the following machine learning and software engineering practices:
 
 - Chronological train-validation-test splitting.
 - Data leakage checks.
@@ -454,25 +551,28 @@ The project incorporates several practical machine learning and deployment engin
 - Model loading through the application lifespan.
 - Separate frontend and backend services.
 - Docker containerization.
-- Health checks.
-- Cloud deployment from GitHub.
+- Automated API testing using Pytest.
+- GitHub Actions CI workflow.
+- Automated Render deployment after successful CI.
+- Backend health checks.
 
-## 14. Future Improvements
+## 15. Future Improvements
 
 Potential next steps include:
 
-- CI/CD automation using GitHub Actions.
-- Automated model and API testing.
-- Structured application logging.
-- Production monitoring and alerting.
-- API authentication and rate limiting.
-- Model drift monitoring.
-- Prediction latency monitoring.
-- Further optimization of delivery promise coverage.
-- Kubernetes-based orchestration.
-- Improved container build efficiency.
+- Increasing automated test coverage.
+- Adding code formatting and linting with Ruff.
+- Adding dependency vulnerability and security scanning.
+- Automating Docker image builds and validation.
+- Implementing structured application logging.
+- Adding production monitoring and alerting.
+- Implementing API authentication and rate limiting.
+- Monitoring model drift and prediction latency.
+- Optimizing delivery promise coverage while reducing unnecessary buffer days.
+- Exploring Kubernetes-based orchestration.
+- Improving deployment verification and rollback capabilities.
 
-## 15. Key Learnings
+## 16. Key Learnings
 
 This project demonstrates an end-to-end ML application workflow, extending beyond model training into practical software engineering and deployment.
 
@@ -486,14 +586,13 @@ It brings together:
 6. Interactive frontend development.
 7. Docker-based containerization.
 8. Cloud deployment and frontend-backend integration.
+9. Automated API testing.
+10. CI/CD automation using GitHub Actions.
 
-## 16. Author
+## 17. Author
 
 **Durvesh Hedau**
 
 GitHub: [@Durvesh211](https://github.com/Durvesh211)
 
 ---
-
-*This project is an independent implementation using the publicly available Olist Brazilian E-Commerce dataset. It is not affiliated with Olist or any other organization.*
-
