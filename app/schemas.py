@@ -31,6 +31,9 @@ class PredictionRequest(BaseModel):
 
 
 class PredictionResponse(BaseModel):
+    model_config = ConfigDict(
+    extra="forbid",
+    allow_inf_nan=False)
 
     mae_estimate_days: float
     raw_p90_days: float

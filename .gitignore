@@ -5,3 +5,4 @@ __pycache__/
 .git/
 .pytest_cache/
 .mlflow/
+delivery_model_package.zip
