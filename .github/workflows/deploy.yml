@@ -1,0 +1,44 @@
+name: Deploy to Render
+
+on:
+  workflow_run:
+    workflows: ["API Tests"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Trigger Render deployment
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          curl --fail --silent --show-error \
+            --request POST "$RENDER_DEPLOY_HOOK"
+
+      - name: Wait for deployment to start
+        run: sleep 90
+
+      - name: Check API health
+        env:
+          HEALTH_URL: https://delivery-promise-optimization.onrender.com/health
+        run: |
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent "$HEALTH_URL" > /dev/null; then
+              echo "API health check successful."
+              exit 0
+            fi
+
+            echo "Waiting for API... attempt $attempt/40"
+            sleep 30
+          done
+
+          echo "API did not become healthy within the allotted time."
+          exit 1
